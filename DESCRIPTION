@@ -7,10 +7,11 @@ Authors@R: person("Yves",
 		  role = c("aut", "cre"),
 		  email = "yves.croissant@univ-reunion.fr",
 		  comment = c(ORCID = "0000-0002-4857-7736"))
-Depends: R (>= 4.1.0)
-Imports: Formula, Rdpack, sandwich, generics, numDeriv, survival, Rcpp, dfidx
-Suggests: quarto, AER, censReg, sampleSelection, mlogit, MASS, lmtest, tinytest, ggplot2, modelsummary
-LinkingTo: Rcpp
+Depends: R (>= 4.4.0)
+Imports: Formula, Rdpack, sandwich, generics, numDeriv, survival, Rcpp, dfidx,
+    ggplot2, quadLik (>= 0.1.0)
+Suggests: quarto, AER, censReg, sampleSelection, mlogit, MASS, lmtest, tinytest, modelsummary
+LinkingTo: Rcpp, RcppArmadillo, psqn (>= 0.3.2), quadLik (>= 0.1.0)
 Description: Functions, data sets and examples for the book: Yves Croissant (2025) "Microeconometrics with R", Chapman and Hall/CRC The R Series <doi:10.1201/9781003100263>. The package includes a set of estimators for models used in microeconometrics, especially for count data and limited dependent variables. Test functions include score test, Hausman test, Vuong test, Sargan test and conditional moment test. A small subset of the data set used in the book is also included.
 Encoding: UTF-8
 License: GPL (>=2)

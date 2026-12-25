@@ -1,7 +1,20 @@
 #' Endogenous switching and sample selection models for count data
 #'
-#' Heckman's like estimator for count data, using either
-#' maximum likelihood or a two-step estimator
+#' Fit a count model with endogenous switching or sample selection.
+#' Use two-step estimation or maximum likelihood.
+#'
+#' @details
+#' The two-step estimator uses quadrature to estimate the scale parameter.
+#' Maximum likelihood uses the same rule for its starting values and the fit.
+#'
+#' Both rules integrate over one standard normal variable. Set `adaptive = TRUE`
+#' with either rule. If quadLik cannot determine the mode or curvature, it
+#' uses fixed nodes for that observation.
+#'
+#' Check the estimates at a higher order or level. Some Genz-Keister weights
+#' are negative. If a likelihood is nonpositive, try Gauss-Hermite.
+#' Adaptive quadrature integrates the derivatives of the conditional likelihood.
+#' At low orders these can differ from numerical derivatives of the approximation.
 #' 
 #' @name escount
 #' @param formula a `Formula` object which includes two responses (the
@@ -10,15 +23,19 @@
 #' @param data a data frame,
 #' @param subset,weights,na.action,offset see `stats::lm`
 #' @param start an optional vector of starting values,
-#' @param R the number of points for the Gauss-Hermite quadrature
-#' @param hessian if `TRUE`, the numerical hessian is computed,
-#'     otherwise the covariance matrix of the coefficients is computed
-#'     using the outer product of the gradient
-#' @param method one of `'ML'` for maximum likelihood estimation (the
-#'     default) or `'twostep'` for the two-step NLS method
+#' @param R A positive integer that specifies the Gauss-Hermite order.
+#'   The default is 16.
+#' @param adaptive Set this to `TRUE` to center and scale the rule at each
+#'   observation's conditional mode. The default uses fixed nodes.
+#' @param genz.level Set an integer level from 1 to 16 to use Genz-Keister
+#'   quadrature. This replaces `R`. The default (`NULL`) uses Gauss-Hermite.
+#' @param hessian Reserved for compatibility. Maximum likelihood always
+#'   computes a numerical Hessian.
+#' @param method Use `"twostep"` (the default) for two-step estimation
+#'   or `"ml"` for maximum likelihood.
 #' @param model one of `'es'` for endogenous switching (the default)
 #'     or `'ss'` for sample selection
-#' @return an object of class `c("escount,micsr)"`, see `micsr::micsr` for further details.
+#' @return an object of class `c("escount", "micsr")`. See [micsr].
 #' @importFrom stats .getXlevels coef glm model.matrix model.response
 #'     model.frame model.offset model.weights formula fitted nobs
 #'     optim pchisq pnorm poisson printCoefmat vcov binomial dnorm
@@ -32,9 +49,9 @@
 #' @importFrom Rdpack reprompt
 #' @importFrom Formula Formula model.part
 #' @examples
-#' trips_2s <- escount(trips + car ~ workschl + size + dist + smsa + fulltime + distnod +
+#' trips_2s <- escount(formula = trips + car ~ workschl + size + dist + smsa + fulltime + distnod +
 #' realinc + weekend + car | . - car - weekend + adults, data = trips, method = "twostep")
-#' trips_ml <- update(trips_2s, method = "ml")
+#' trips_ml <- update(object = trips_2s, method = "ml")
 #' @export
 escount <- function(formula,
                     data,
@@ -46,10 +63,10 @@ escount <- function(formula,
                     R = 16,
                     hessian = FALSE,
                     method = c("twostep", "ml"),
-                    model = c("es", "ss")){
+                    model = c("es", "ss"),
+                    adaptive = FALSE, genz.level = NULL){
     start_provided <- ! is.null(start)
     model <- match.arg(model)
-    ss <- ifelse(model == "ss", 1, 0)
     .est_method <- match.arg(method)
     # An efficient function for computing the inverse Mills ratio
     mills <- function(x) exp(dnorm(x, log = TRUE) - pnorm(x, log.p = TRUE))
@@ -102,107 +119,33 @@ escount <- function(formula,
         .start <- c(unname(coef(count)), 0)
     }
     
-        # Compute the expected values
-    ## Exp_y <- function(param, X, Z){
-    ##     alpha <- param[1:L]
-    ##     beta <- param[L + c(1:K)]
-    ##     theta <- param[K + L + 1]
-    ##     bX <- drop(X %*% beta)
-    ##     aZ <- drop(Z %*% alpha)
-    ##     log_Ey <- bX +
-    ##         pnorm(q * (theta + aZ), log.p = TRUE) -
-    ##         pnorm(q * aZ, log.p = TRUE)
-    ##     exp(log_Ey)
-    ## }
-
-    obs_count <- (d * ss + (1 - ss))
-    # pos is 1 for d = 1 if ss = 1 and 1 for all the observations
-    # otherwise
+    rule <- count_rule(R = R, genz.level = genz.level, adaptive = adaptive)
+    log_factorial <- lfactorial(x = y)
     if (.est_method == "ml"){
-        # The likelihood function for the Terza model, approximated using
-        # gauss-hermite quadratures
-        lnl <- function(param, gradient = FALSE, sum = FALSE, R = 16){
-#            rn <- statmod::gauss.quad(R, kind = "hermite")
-#            rn <- gaussian_quad(R, "hermite")
-            rn <- gauss_hermite(R)
-#            names(rn) <- c("nodes", "weights")
-            alpha <- param[1:L]
-            beta <- param[L + c(1:K)]
-            beta <- param[1:K]
-            alpha <- param[K + c(1:L)]
-            sig <- param[K + L + 1]
+        obs_count <- model == "es" | d == 1
+        lnl <- function(param, gradient, sum){
+            beta <- param[seq_len(length.out = K)]
+            alpha <- param[K + seq_len(length.out = L)]
             rho <- param[K + L + 2]
-            bX <- drop(X %*% beta)
-            aZ <- drop(Z %*% alpha)
-            # l is the contrubution of an individual to the likelihood for
-            # a given value of the random deviate, g_## are the
-            # corresponding derivatives
-            l <- function(eps){
-                mu <- exp(bX + sig * sqrt(2) * eps)
-                ln_mu <- bX + sig * sqrt(2) * eps
-                v <- (aZ + rho * sqrt(2) * eps) / sqrt(1 - rho ^ 2)
-                lnl_count <- obs_count * (- exp(ln_mu) + y * ln_mu - lfactorial(y))
-                lnl_binom <- pnorm(q * v, log.p = TRUE)
-                exp(lnl_count + lnl_binom)
-            }
-            g_beta <- function(eps){
-                mu <- exp(bX + sig * sqrt(2) * eps)
-                (y - mu) * obs_count
-            }
-            g_alpha <- function(eps){
-                v <- (aZ + rho * sqrt(2) * eps) / sqrt(1 - rho ^ 2)
-                q * mills(q * v) / sqrt(1 - rho ^ 2)
-            }
-            g_sig <- function(eps){
-                mu <- exp(bX + sig * sqrt(2) * eps)
-                (sqrt(2) * eps * (y - mu)) * obs_count
-            }
-            g_rho <- function(eps){
-                v <- (aZ + rho * sqrt(2) * eps) / sqrt(1 - rho ^ 2)
-                (sqrt(2) * eps * sqrt(1 - rho ^ 2) +
-                 rho * (aZ + rho * sqrt(2) * eps) /
-                 sqrt(1 - rho ^ 2)) / (1 - rho ^ 2) *
-                    (2 * d - 1) * mills(q * v)
-            }
-            # the contributions of an individual to the likelihood are
-            # computed for the R values of eps, giving a matrix of
-            # dimension N x R
-            l_nr <- sapply(rn$nodes, l)
-            # the contributions of an individual to the likelihood are
-            # computed as a linear combination (with relevant weights) of
-            # the R values
-            l_n <- apply(t(l_nr) * rn$weights, 2, sum) / sqrt(pi)
-            # the contribution of the log-likelihood function
-            lnl <- log(l_n)
-            if (sum) lnl <- sum(lnl)
+            if (!is.finite(x = rho) || abs(x = rho) >= 1) return(-Inf)
+            res <- count_integrals(
+                y = y, eta = X %*% beta, sigma = param[K + L + 1],
+                alpha = Z %*% alpha, sign = q, rho = rho, observed = obs_count,
+                gradient = gradient, hessian = FALSE, order = rule$order,
+                level = rule$level, adaptive = adaptive)
+            value <- res[, 1] - obs_count * log_factorial
+            if (sum) value <- sum(value) else names(value) <- rownames(x = X)
             if (gradient){
-                # Compute the N x R matrix for all the components of the
-                # gradient
-                g_beta_r <- sapply(rn$nodes, g_beta) * l_nr
-                g_alpha_r <- sapply(rn$nodes, g_alpha) * l_nr
-                g_sig_r <- sapply(rn$nodes, g_sig) * l_nr
-                g_rho_r <- sapply(rn$nodes, g_rho) * l_nr
-                # Get a vector as linear combinations of the columns of
-                # the matrices
-                g_beta_r <- apply(t(g_beta_r) * rn$weights, 2, sum) / sqrt(pi)
-                g_alpha_r <- apply(t(g_alpha_r) * rn$weights, 2, sum) / sqrt(pi)
-                g_sig_r <- apply(t(g_sig_r) * rn$weights, 2, sum) / sqrt(pi)
-                g_rho_r <- apply(t(g_rho_r) * rn$weights, 2, sum) / sqrt(pi)
-                # Compute the matrix (N x (K + L + 2)) of the individual
-                # contributions to the gradient
-                grad <- cbind(g_beta_r * X, g_alpha_r * Z, g_sig_r, g_rho_r) / l_n
-                if (sum) grad <- apply(grad, 2, sum)
-                attr(lnl, "gradient") <- grad
+                grad <- cbind(res[, 2] * X, res[, 4] * Z,
+                              g_sig_r = res[, 3], g_rho_r = res[, 5])
+                if (sum) grad <- colSums(x = grad)
+                attr(value, "gradient") <- grad
             }
-            lnl
+            value
         }
-        # functions for the log-likelihood and its gradient relevant for
-        # optim
-
-        fn <- function(param) - lnl(param, gradient = FALSE, sum = TRUE)
-        gr <- function(param) - attr(lnl(param, gradient = TRUE, sum = TRUE), "gradient")
-        gr_obs <- function(param) attr(lnl(param, gradient = TRUE, sum = FALSE), "gradient")
-        fn_obs <- function(param) lnl(param, gradient = FALSE, sum = FALSE)
+        fn <- function(param) -lnl(param = param, gradient = FALSE, sum = TRUE)
+        gr <- function(param) -attr(x = lnl(param = param, gradient = TRUE, sum = TRUE),
+                                    which = "gradient")
 
         # if starting values are not provided, use the 2-step
         # estimator
@@ -221,9 +164,10 @@ escount <- function(formula,
         z <- optim(.start, fn, gr, method = "BFGS", hessian = TRUE, control = list(trace = 0))
         .coef <- z$par
         .logLik <- z$value
-        .gradient <- gr_obs(.coef)
         .hessian <- - z$hessian
-        .lnl <- fn_obs(.coef)
+        .lnl <- lnl(param = .coef, gradient = TRUE, sum = FALSE)
+        .gradient <- attr(x = .lnl, which = "gradient")
+        attr(.lnl, "gradient") <- NULL
         logLik_model <- c(model = sum(.lnl))
         
         bX <- drop(X %*% .coef[1:K])
@@ -304,36 +248,27 @@ escount <- function(formula,
         }
         bX <- drop(X %*% hbeta)
         aZ <- drop(Z %*% halpha)
-        # Estimate sigma using the previous fitted coefficient using
-        # gaussian-quadrature in a one-parameter likelihood function
-
-        # l is returns the individual contribution to the likelihood
-        # for given eps and a value of theta
-        l <- function(eps, sig){
-            v <- (aZ + (htheta / sig) * sqrt(2) * eps) / sqrt(1 - htheta ^ 2 / sig ^ 2)
-            mu <- exp(bX - 0.5 * sig ^ 2 + sqrt(2) * sig * eps)
-            ln_mu <- bX - 0.5 * sig ^ 2 + sqrt(2) * sig * eps
-            lnl_count <- - exp(ln_mu) + y * ln_mu - lfactorial(y)
-            lnl_binom <- pnorm(q * v, log.p = TRUE)
-            exp(lnl_count * d + lnl_binom)
+        # The two-step scale criterion uses the count only when d = 1.
+        sig <- abs(x = 2 * htheta)
+        scale_terms <- function(sig, gradient){
+            count_integrals(
+                y = y, eta = bX - 0.5 * sig^2, sigma = sig, alpha = aZ,
+                sign = q, rho = htheta / sig, observed = d == 1,
+                gradient = gradient, hessian = FALSE, order = rule$order,
+                level = rule$level, adaptive = adaptive)
         }
-
-        # objFun compute the log-likelihood function as a function of
-        # sig only
-#        rn <- statmod::gauss.quad(R, kind = "hermite")
-#        rn <- gaussian_quad(R, kind = "hermite")
-        rn <- gauss_hermite(R)
-#        names(rn) <- c("nodes", "weights")
-        sig <- abs(2 * htheta)
         objFun <- function(sig){
-            le <- function(eps) l(eps, sig)
-            l_nr <- sapply(rn$nodes, le)
-            l_n <- apply(t(l_nr) * rn$weights, 2, sum) / sqrt(pi)
-            lnl_n <- log(l_n)
-            - sum(lnl_n)
+            if (abs(x = sig) <= abs(x = htheta)) return(Inf)
+            res <- scale_terms(sig = sig, gradient = FALSE)
+            -sum(res[, 1] - d * log_factorial)
         }
-        # Compute the ML estimator of sigma
-        conv_sig <- optim(sig, objFun, method = "BFGS")
+        # Differentiate eta = bX - sig^2 / 2 and rho = htheta / sig.
+        # This avoids finite differences across the correlation boundary.
+        scale_score <- function(sig){
+            res <- scale_terms(sig = sig, gradient = TRUE)
+            -sum(res[, 3] - sig * res[, 2] - htheta / sig^2 * res[, 5])
+        }
+        conv_sig <- optim(par = sig, fn = objFun, gr = scale_score, method = "BFGS")
         hsigma <- conv_sig$par
         hrho <- htheta / hsigma
         if (hsigma < 0){
@@ -351,6 +286,7 @@ escount <- function(formula,
             Z <- Z[pos, ]
             q <- q[pos]
             aZ <- aZ[pos]
+            bX <- bX[pos]
         }
         Ey <- exp(bX + pnorm(q * (htheta + aZ), log.p = TRUE) -
             pnorm(q * aZ, log.p = TRUE))

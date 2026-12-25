@@ -21,7 +21,10 @@ poisreg(
   maxit = 100,
   trace = 0,
   check_gradient = FALSE,
-  ...
+  ...,
+  R = 40,
+  adaptive = FALSE,
+  genz.level = NULL
 )
 
 \method{scoretest}{poisreg}(object, ..., vcov = NULL)
@@ -29,8 +32,7 @@ poisreg(
 \method{residuals}{poisreg}(object, ..., type = c("deviance", "pearson", "response"))
 }
 \arguments{
-\item{formula}{a symbolic description of the model, (for the count
-component and for the selection equation)}
+\item{formula}{A formula for the count model.}
 
 \item{data}{a data frame}
 
@@ -55,6 +57,15 @@ hessian}
 
 \item{...}{further arguments}
 
+\item{R}{A positive integer that specifies the Gauss-Hermite order.
+The default is 40.}
+
+\item{adaptive}{Set this to \code{TRUE} to center and scale the rule at each
+observation's conditional mode. The default uses fixed nodes.}
+
+\item{genz.level}{Set an integer level from 1 to 16 to use Genz-Keister
+quadrature. This replaces \code{R}. The default (\code{NULL}) uses Gauss-Hermite.}
+
 \item{object}{a \code{poisreg} object}
 
 \item{vcov}{the covariance matrix estimator to use for the score
@@ -67,10 +78,25 @@ an object of class \code{c("poisreg", "micsr")}, see
 \code{micsr::micsr} for further details.
 }
 \description{
-A unified interface to perform Poisson, Negbin and log-normal Poisson models
+Fit a Poisson, negative binomial or lognormal Poisson model.
+}
+\details{
+Only \code{mixing = "lognorm"} uses quadrature.
+Both rules integrate over one standard normal variable. Set \code{adaptive = TRUE}
+with either rule. If quadLik cannot determine the mode or curvature, it
+uses fixed nodes for that observation.
+
+Check the estimates at a higher order or level. Some Genz-Keister weights
+are negative. If a likelihood is nonpositive, try Gauss-Hermite.
+Adaptive quadrature integrates the derivatives of the conditional likelihood.
+At low orders these can differ from numerical derivatives of the approximation.
 }
 \examples{
-nb1 <- poisreg(trips ~ workschl + size + dist + smsa + fulltime + distnod +
-               realinc + weekend + car, trips, mixing = "gamma", vlink = "nb1")
+nb1 <- poisreg(formula = trips ~ workschl + size + dist + smsa + fulltime + distnod +
+               realinc + weekend + car, data = trips, mixing = "gamma", vlink = "nb1")
+fixed <- poisreg(formula = trips ~ size, data = trips, mixing = "lognorm")
+adaptive <- update(object = fixed, adaptive = TRUE)
+genz <- update(object = fixed, genz.level = 16)
+genz_adaptive <- update(object = genz, adaptive = TRUE)
 }
 \keyword{models}

@@ -38,9 +38,8 @@ gaussian_quad <- function(n, kind = "legendre", alpha = 0, beta = 0)
 		a <- rep_len(0,n)
 		b <- rep_len(0.5,n-1L)
 	}, hermite={
-		lnmuzero <- log(pi)/2
-		a <- rep_len(0,n)
-		b <- sqrt(i1/2)
+		rule <- gauss_hermite(N = n)
+		return(list(nodes = rev(x = rule$nodes), weights = rev(x = rule$weights)))
 	}, jacobi={
 		ab <- alpha+beta
 #		muzero <- 2^(ab+1) * gamma(alpha+1) * gamma(beta+1) / gamma(ab+2)
