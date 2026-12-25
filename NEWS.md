@@ -10,8 +10,9 @@
   now uses the requested order throughout the fit.
 * `gauss_hermite()` now uses the full precision of pi for the weights.
   Small changes in log likelihoods can result.
-* For two-step sample selection, `escount()` now uses only selected
-  observations for the residuals and covariance matrix.
+* For two-step sample selection, `escount()` now stores fitted values
+  and residuals for selected observations only. It also uses those
+  observations to estimate the second-stage covariance matrix.
 * Maximum likelihood in `escount()` now integrates the second derivatives
   at the fitted coefficients. This avoids repeated evaluations of the score
   and finite differences near the correlation boundary.

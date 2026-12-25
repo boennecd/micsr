@@ -267,8 +267,9 @@ order or level.
 `micsr`. For maximum likelihood, `escount()` integrates the first and
 second derivatives at the fitted coefficients. It retains the
 `hessian` argument for compatibility. By default, `vcov()` uses the
-Hessian. Use `vcov(object = fit, vcov = "opg")` to estimate the
-covariance from the outer products of the individual scores.
+Hessian. Use `vcov(object = fit, subset = "all")` for the full
+covariance matrix, including the selection equation. Add
+`vcov = "opg"` to use the outer products of the individual scores.
 
 <!-- This is a list that contains usual items that can be found in -->
 <!-- `lm` objects and some more specific items: -->
