@@ -11,6 +11,8 @@
 #' with either rule. If quadLik cannot determine the mode or curvature, it
 #' uses fixed nodes for that observation.
 #'
+#' Use at least two nodes for fixed quadrature. A single fixed node at zero
+#' removes the scale parameter from the maximum likelihood calculation.
 #' Check the estimates at a higher order or level. Some Genz-Keister weights
 #' are negative. If a likelihood is nonpositive, try Gauss-Hermite.
 #' Adaptive quadrature integrates the derivatives of the conditional likelihood.
@@ -119,7 +121,8 @@ escount <- function(formula,
         .start <- c(unname(coef(count)), 0)
     }
     
-    rule <- count_rule(R = R, genz.level = genz.level, adaptive = adaptive)
+    rule <- count_rule(R = R, genz.level = genz.level, adaptive = adaptive,
+                       estimate_scale = .est_method == "ml")
     log_factorial <- lfactorial(x = y)
     if (.est_method == "ml"){
         obs_count <- model == "es" | d == 1
@@ -133,6 +136,8 @@ escount <- function(formula,
                 alpha = Z %*% alpha, sign = q, rho = rho, observed = obs_count,
                 gradient = gradient, hessian = FALSE, order = rule$order,
                 level = rule$level, adaptive = adaptive)
+            if (!sum && any(!is.finite(x = res[, 1])))
+                stop("Invalid fitted likelihood. Try a higher order or a different rule.")
             value <- res[, 1] - obs_count * log_factorial
             if (sum) value <- sum(value) else names(value) <- rownames(x = X)
             if (gradient){
@@ -161,10 +166,20 @@ escount <- function(formula,
         }
         else .start <- start
         names(.start) <- c(paste("covar", names_X, sep = "_"), paste("instr", names_Z, sep = "_"), "sigma", "rho")
-        z <- optim(.start, fn, gr, method = "BFGS", hessian = TRUE, control = list(trace = 0))
+        z <- optim(par = .start, fn = fn, gr = gr, method = "BFGS")
         .coef <- z$par
-        .logLik <- z$value
-        .hessian <- - z$hessian
+        # Keep both evaluations of the score inside the correlation domain.
+        k <- length(x = .coef)
+        step <- rep.int(x = 0.001, times = k)
+        step[k] <- min(step[k], (1 - abs(x = .coef[k])) / 2)
+        if (step[k] < .Machine$double.eps) {
+            warning("The correlation is too close to the boundary to compute the Hessian.")
+            .hessian <- matrix(data = NA_real_, nrow = k, ncol = k,
+                               dimnames = list(names(x = .coef), names(x = .coef)))
+        } else {
+            .hessian <- -stats::optimHess(par = .coef, fn = fn, gr = gr,
+                                          control = list(ndeps = step))
+        }
         .lnl <- lnl(param = .coef, gradient = TRUE, sum = FALSE)
         .gradient <- attr(x = .lnl, which = "gradient")
         attr(.lnl, "gradient") <- NULL

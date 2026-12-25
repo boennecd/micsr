@@ -95,3 +95,21 @@ plain <- poisreg(formula = y ~ 1, data = large, mixing = "lognorm", R = 65,
                  start = c(log(x = 1000), 0), maxit = 0)
 expect_equal(current = unname(obj = plain$value[, "model"]),
              target = dpois(x = large$y, lambda = 1000, log = TRUE))
+
+# One fixed node at zero removes the scale from the ML likelihood.
+expect_warning(current = update(object = fit, R = 1, maxit = 1), pattern = "one fixed node")
+expect_warning(current = update(object = fit, genz.level = 1, maxit = 1),
+               pattern = "one fixed node")
+
+# The fitted correlation is close enough to -1 that a step of 0.001
+# evaluates the score outside its domain.
+boundary <- escount(formula = trips + car ~ size | adults, data = trips[1:40, ],
+                    method = "ml", model = "ss")
+expect_true(current = all(is.finite(x = boundary$hessian)))
+
+# nlm requests the Hessian even at trial points. A signed rule can yield
+# a negative integral there. Compare the accepted fit with BFGS.
+bfgs <- poisreg(formula = trips ~ size, data = sample_data,
+                mixing = "lognorm", genz.level = 9)
+nr <- update(object = bfgs, opt = "nr")
+expect_equal(current = nr$logLik, target = bfgs$logLik, tolerance = 1e-7)

@@ -8,6 +8,8 @@
 #' with either rule. If quadLik cannot determine the mode or curvature, it
 #' uses fixed nodes for that observation.
 #'
+#' Use at least two nodes for fixed quadrature. A single fixed node at zero
+#' removes the scale parameter from the maximum likelihood calculation.
 #' Check the estimates at a higher order or level. Some Genz-Keister weights
 #' are negative. If a likelihood is nonpositive, try Gauss-Hermite.
 #' Adaptive quadrature integrates the derivatives of the conditional likelihood.
@@ -202,7 +204,8 @@ poisreg <- function(formula, data, weights, subset, na.action, offset, contrasts
         attr(.npar, "null") <- 1
     }
     if (.mixing == "lognorm"){
-        rule <- count_rule(R = R, genz.level = genz.level, adaptive = adaptive)
+        rule <- count_rule(R = R, genz.level = genz.level, adaptive = adaptive,
+                           estimate_scale = maxit > 0)
         log_factorial <- lfactorial(x = y)
         lnl <- function(coefs, gradient = FALSE, hessian = FALSE, info = FALSE,
                         opposite = FALSE, sum = TRUE, X, y, weights){
@@ -212,8 +215,13 @@ poisreg <- function(formula, data, weights, subset, na.action, offset, contrasts
                 alpha = numeric(), sign = numeric(), rho = 0, observed = logical(),
                 gradient = gradient, hessian = hessian, order = rule$order,
                 level = rule$level, adaptive = adaptive)
+            if (!sum && any(!is.finite(x = q[, 1])))
+                stop("Invalid fitted likelihood. Try a higher order or a different rule.")
             lnl <- sgn * (q[, 1] - log_factorial)
             if (sum) lnl <- sum(weights * lnl)
+            # nlm uses the largest finite value for rejected trial points.
+            if (sum && opposite && .opt == "nr" && is.infinite(x = lnl))
+                lnl <- .Machine$double.xmax
             if (gradient){
                 g <- cbind(q[, 2] * X, sigma = q[, 3])
                 if (sum) g <- colSums(x = weights * g)

@@ -86,6 +86,8 @@ Both rules integrate over one standard normal variable. Set \code{adaptive = TRU
 with either rule. If quadLik cannot determine the mode or curvature, it
 uses fixed nodes for that observation.
 
+Use at least two nodes for fixed quadrature. A single fixed node at zero
+removes the scale parameter from the maximum likelihood calculation.
 Check the estimates at a higher order or level. Some Genz-Keister weights
 are negative. If a likelihood is nonpositive, try Gauss-Hermite.
 Adaptive quadrature integrates the derivatives of the conditional likelihood.

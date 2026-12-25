@@ -128,8 +128,6 @@ Rcpp::NumericMatrix count_integrals(Rcpp::NumericVector y, Rcpp::NumericVector e
             // Let the optimizer reject invalid trial points, including a
             // nonpositive integral from a rule with signed weights.
             if (!(values[0] > 0) || !std::isfinite(values[0])) {
-                if (level && p.outputs > 1)
-                    Rcpp::stop("Invalid Genz-Keister likelihood. Try a different level or Gauss-Hermite.");
                 result(i, 0) = R_NegInf;
                 for (size_t k = 1; k < p.outputs; ++k) result(i, k) = NA_REAL;
                 continue;

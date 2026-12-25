@@ -18,7 +18,7 @@ gauss_hermite <- function(N) {
          weights = rev(x = rule$w) * sqrt(x = pi))
 }
 
-count_rule <- function(R, genz.level, adaptive) {
+count_rule <- function(R, genz.level, adaptive, estimate_scale) {
     valid <- function(x) {
         is.numeric(x = x) && length(x = x) == 1L && is.finite(x = x) &&
             x >= 1 && x <= .Machine$integer.max && x == floor(x = x)
@@ -27,9 +27,13 @@ count_rule <- function(R, genz.level, adaptive) {
         stop("'adaptive' must be TRUE or FALSE")
     if (is.null(x = genz.level)) {
         if (!valid(x = R)) stop("'R' must be a positive integer")
-        return(list(order = R, level = 0L))
+        rule <- list(order = R, level = 0L)
+    } else {
+        if (!valid(x = genz.level) || genz.level > 16)
+            stop("'genz.level' must be an integer from 1 to 16")
+        rule <- list(order = 0L, level = genz.level)
     }
-    if (!valid(x = genz.level) || genz.level > 16)
-        stop("'genz.level' must be an integer from 1 to 16")
-    list(order = 0L, level = genz.level)
+    if (estimate_scale && !adaptive && (rule$order == 1 || rule$level == 1))
+        warning("With one fixed node, the likelihood cannot identify sigma.")
+    rule
 }
