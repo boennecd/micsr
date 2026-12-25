@@ -12,3 +12,6 @@
   Small changes in log likelihoods can result.
 * For two-step sample selection, `escount()` now uses only selected
   observations for the residuals and covariance matrix.
+* Maximum likelihood in `escount()` now integrates the second derivatives
+  at the fitted coefficients. This avoids repeated evaluations of the score
+  and finite differences near the correlation boundary.

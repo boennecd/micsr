@@ -73,6 +73,31 @@ struct count_problem final : quadLik::integrand {
             if (selection) {
                 out[j + 3*n] = sign * inv_sd * a.mills;
                 out[j + 4*n] = out[j + 3*n] * (z[j] + rho * alpha) * inv_sd * inv_sd;
+                if (outputs == 21) {
+                    // Conditional second derivatives divided by the likelihood,
+                    // in column order for (eta, sigma, alpha, rho).
+                    auto set = [&](size_t row, size_t col, double value) {
+                        out[j + (5 + row + 4*col)*n] = value;
+                        out[j + (5 + col + 4*row)*n] = value;
+                    };
+                    double const h = a.residual * a.residual - a.mu;
+                    set(0, 0, h);
+                    set(0, 1, h * z[j]);
+                    set(1, 1, h * z[j] * z[j]);
+                    for (size_t r = 0; r < 2; ++r)
+                        for (size_t c = 2; c < 4; ++c)
+                            set(r, c, out[j + (r+1)*n] * out[j + (c+1)*n]);
+
+                    // d2 Phi(v) / Phi(v) = mills(v) * (d2 v - v * dv * dv').
+                    double const inv_var = inv_sd * inv_sd;
+                    double const da = sign * inv_sd;
+                    double const dr = da * (z[j] + rho * alpha) * inv_var;
+                    double const dar = da * rho * inv_var;
+                    double const drr = (da * alpha + 3 * rho * dr) * inv_var;
+                    set(2, 2, -a.mills * a.v * da * da);
+                    set(2, 3, a.mills * (dar - a.v * da * dr));
+                    set(3, 3, a.mills * (drr - a.v * dr * dr));
+                }
             } else if (outputs == 7) {
                 // Full 2 x 2 Hessian in column order for (eta, sigma).
                 out[j + 3*n] = a.residual * a.residual - a.mu;
@@ -98,7 +123,7 @@ Rcpp::NumericMatrix count_integrals(Rcpp::NumericVector y, Rcpp::NumericVector e
     int const n = y.size();
     bool const selection = alpha.size() != 0;
     if (eta.size() != n || (selection && (alpha.size() != n || sign.size() != n ||
-                                         observed.size() != n || hessian)))
+                                         observed.size() != n)))
         Rcpp::stop("Invalid count model inputs");
 
     count_problem p;
@@ -106,7 +131,7 @@ Rcpp::NumericMatrix count_integrals(Rcpp::NumericVector y, Rcpp::NumericVector e
     p.sigma = sigma;
     p.rho = rho;
     p.inv_sd = 1 / std::sqrt(1 - rho * rho);
-    p.outputs = hessian ? 7 : gradient ? (selection ? 5 : 3) : 1;
+    p.outputs = hessian ? (selection ? 21 : 7) : gradient ? (selection ? 5 : 3) : 1;
     Rcpp::NumericMatrix result(n, p.outputs);
     workspace mem;
     auto evaluate = [&](const auto &rule) {
@@ -118,7 +143,7 @@ Rcpp::NumericMatrix count_integrals(Rcpp::NumericVector y, Rcpp::NumericVector e
             p.sign = selection ? sign[i] : 0;
             p.observed = !selection || observed[i];
 
-            double values[7];
+            double values[21];
             if (adaptive) {
                 gaussian::adaptive_problem adapted(p, mem);
                 quadLik::integrate(values, rule, adapted, mem);

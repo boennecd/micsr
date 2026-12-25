@@ -67,6 +67,14 @@ for (model in c("es", "ss")) {
     expect_equal(current = unname(obj = ml$gradient),
                  target = numDeriv::jacobian(func = reference_ml, x = ml$coefficients),
                  tolerance = 1e-7, info = model)
+    # Differentiate the independent sum to check all mixed derivatives.
+    expected_hessian <- numDeriv::hessian(
+        func = function(h) sum(reference_ml(b = ml$coefficients + h)),
+        x = numeric(length = length(x = ml$coefficients)), method.args = list(eps = 0.01))
+    expect_equal(current = unname(obj = ml$hessian), target = expected_hessian,
+                 tolerance = 1e-7, info = model)
+    expect_identical(current = rownames(x = ml$hessian),
+                     target = names(x = ml$coefficients))
     fixed <- update(object = ml, R = 16, genz.level = 2)
     expect_equal(current = fixed$logLik, target = ml$logLik, info = model)
 }

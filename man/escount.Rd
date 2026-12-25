@@ -35,7 +35,7 @@ count and the binomial variables) and two sets of covariates
 The default is 16.}
 
 \item{hessian}{Reserved for compatibility. Maximum likelihood always
-computes a numerical Hessian.}
+integrates the second derivatives at the fitted coefficients.}
 
 \item{method}{Use \code{"twostep"} (the default) for two-step estimation
 or \code{"ml"} for maximum likelihood.}
