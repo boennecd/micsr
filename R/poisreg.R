@@ -1,10 +1,22 @@
 #' Poisson regression
 #'
-#' A unified interface to perform Poisson, Negbin and log-normal Poisson models
+#' Fit a Poisson, negative binomial or lognormal Poisson model.
+#'
+#' @details
+#' Only `mixing = "lognorm"` uses quadrature.
+#' Both rules integrate over one standard normal variable. Set `adaptive = TRUE`
+#' with either rule. If quadLik cannot determine the mode or curvature, it
+#' uses fixed nodes for that observation.
+#'
+#' Use at least two nodes for fixed quadrature. A single fixed node at zero
+#' removes the scale parameter from the maximum likelihood calculation.
+#' Check the estimates at a higher order or level. Some Genz-Keister weights
+#' are negative. If a likelihood is nonpositive, try Gauss-Hermite.
+#' Adaptive quadrature integrates the derivatives of the conditional likelihood.
+#' At low orders these can differ from numerical derivatives of the approximation.
 #'
 #' @name poisreg
-#' @param formula a symbolic description of the model, (for the count
-#'     component and for the selection equation)
+#' @param formula A formula for the count model.
 #' @param data a data frame
 #' @param subset,weights,na.action,offset,contrasts see `stats::lm`,
 #' @param start a vector of starting values
@@ -17,6 +29,12 @@
 #' @param check_gradient if `TRUE` the numeric gradient and hessian
 #'     are computed and compared to the analytical gradient and
 #'     hessian
+#' @param R A positive integer that specifies the Gauss-Hermite order.
+#'   The default is 40.
+#' @param adaptive Set this to `TRUE` to center and scale the rule at each
+#'   observation's conditional mode. The default uses fixed nodes.
+#' @param genz.level Set an integer level from 1 to 16 to use Genz-Keister
+#'   quadrature. This replaces `R`. The default (`NULL`) uses Gauss-Hermite.
 #' @param object a `poisreg` object
 #' @param type the type of residuals for the `residuals` method
 #' @param ... further arguments
@@ -28,15 +46,20 @@
 #' @importFrom Formula Formula
 #' @keywords models
 #' @examples
-#' nb1 <- poisreg(trips ~ workschl + size + dist + smsa + fulltime + distnod +
-#'                realinc + weekend + car, trips, mixing = "gamma", vlink = "nb1")
+#' nb1 <- poisreg(formula = trips ~ workschl + size + dist + smsa + fulltime + distnod +
+#'                realinc + weekend + car, data = trips, mixing = "gamma", vlink = "nb1")
+#' fixed <- poisreg(formula = trips ~ size, data = trips, mixing = "lognorm")
+#' adaptive <- update(object = fixed, adaptive = TRUE)
+#' genz <- update(object = fixed, genz.level = 16)
+#' genz_adaptive <- update(object = genz, adaptive = TRUE)
 #' @export
 poisreg <- function(formula, data, weights, subset, na.action, offset, contrasts = NULL, 
                     start = NULL, mixing = c("none", "gamma", "lognorm"),
                     vlink = c("nb1", "nb2"),
                     opt = c("bfgs", "nr", "newton"),
                     maxit = 100, trace = 0,
-                    check_gradient = FALSE, ...){
+                    check_gradient = FALSE, ..., R = 40, adaptive = FALSE,
+                    genz.level = NULL){
     .call <- match.call()
     cl <- match.call(expand.dots = FALSE)
     .opt <- match.arg(opt)
@@ -181,39 +204,33 @@ poisreg <- function(formula, data, weights, subset, na.action, offset, contrasts
         attr(.npar, "null") <- 1
     }
     if (.mixing == "lognorm"){
+        rule <- count_rule(R = R, genz.level = genz.level, adaptive = adaptive,
+                           estimate_scale = maxit > 0)
+        log_factorial <- lfactorial(x = y)
         lnl <- function(coefs, gradient = FALSE, hessian = FALSE, info = FALSE,
                         opposite = FALSE, sum = TRUE, X, y, weights){
-            sgn <- ifelse(opposite, - 1, + 1)
-            K <- ncol(X)
-            beta <- coefs[1L:K]
-            sigma <- coefs[K + 1L]
-            bX <- X %*% beta
-            gq <- gauss_hermite(40)
-            lambda <- sapply(gq$nodes, function(r) bX + sqrt(2) * sigma * r)
-            qr <- exp(- exp(lambda)) * exp(lambda * y)
-            W <- matrix(gq$weights, nrow = nrow(qr), ncol = ncol(qr), byrow = TRUE)
-            O <- matrix(gq$nodes, nrow = nrow(qr), ncol = ncol(qr), byrow = TRUE)
-            q <- apply(W * qr, 1, sum)
-            lnl <- - 0.5 * log(pi) - lfactorial(y) + log(q)
-            lnl <- sgn * lnl
+            sgn <- if (opposite) -1 else 1
+            q <- count_integrals(
+                y = y, eta = X %*% coefs[seq_len(length.out = K)], sigma = coefs[K + 1L],
+                alpha = numeric(), sign = numeric(), rho = 0, observed = logical(),
+                gradient = gradient, hessian = hessian, order = rule$order,
+                level = rule$level, adaptive = adaptive)
+            if (!sum && any(!is.finite(x = q[, 1])))
+                stop("Invalid fitted likelihood. Try a higher order or a different rule.")
+            lnl <- sgn * (q[, 1] - log_factorial)
             if (sum) lnl <- sum(weights * lnl)
+            # nlm uses the largest finite value for rejected trial points.
+            if (sum && opposite && .opt == "nr" && is.infinite(x = lnl))
+                lnl <- .Machine$double.xmax
             if (gradient){
-                q_nr <- exp(- exp(lambda)) * exp(lambda * y)
-                dq_nr <- q_nr * (y - exp(lambda))
-                q_n <-  apply(W * q_nr, 1, sum)
-                dq_n <- apply(W * dq_nr, 1, sum)
-                dsq_n <- apply(W * dq_nr * sqrt(2) * O, 1, sum)
-                g <- cbind(dq_n / q_n * X, sigma = dsq_n / q_n)
-                if (sum) g <- apply(weights * g, 2, sum)
+                g <- cbind(q[, 2] * X, sigma = q[, 3])
+                if (sum) g <- colSums(x = weights * g)
                 attr(lnl, "gradient") <- g * sgn
             }
             if (hessian){
-                d2q_n <- apply(weights * (W * (dq_nr * (y - exp(lambda)) - q_nr * exp(lambda))), 1, sum)
-                H <- crossprod(d2q_n * X / q_n, X) - crossprod(sqrt(weights) * dq_n / q_n * X)
-                d2cq_n <- apply(weights * W * (dq_nr * (y - exp(lambda)) - q_nr * exp(lambda)) * sqrt(2) * O, 1, sum)
-                d2sq_n <- apply(weights * W * (dq_nr * (y - exp(lambda)) - q_nr * exp(lambda)) * 2  * O ^ 2, 1, sum)
-                H_gs <- apply(d2cq_n * X / q_n, 2, sum) - apply(weights * dsq_n * dq_n / q_n ^ 2 * X, 2, sum)
-                H_ss <- sum(d2sq_n / q_n) - sum(weights * dsq_n ^ 2 / q_n ^  2)
+                H <- crossprod(x = weights * q[, 4] * X, y = X)
+                H_gs <- colSums(x = weights * q[, 5] * X)
+                H_ss <- sum(weights * q[, 7])
                 H <- rbind(cbind(H, sigma = H_gs), sigma = c(H_gs, H_ss))
                 attr(lnl, "hessian") <- H * sgn
             }

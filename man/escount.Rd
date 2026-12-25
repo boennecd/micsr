@@ -15,7 +15,9 @@ escount(
   R = 16,
   hessian = FALSE,
   method = c("twostep", "ml"),
-  model = c("es", "ss")
+  model = c("es", "ss"),
+  adaptive = FALSE,
+  genz.level = NULL
 )
 }
 \arguments{
@@ -29,29 +31,50 @@ count and the binomial variables) and two sets of covariates
 
 \item{start}{an optional vector of starting values,}
 
-\item{R}{the number of points for the Gauss-Hermite quadrature}
+\item{R}{A positive integer that specifies the Gauss-Hermite order.
+The default is 16.}
 
-\item{hessian}{if \code{TRUE}, the numerical hessian is computed,
-otherwise the covariance matrix of the coefficients is computed
-using the outer product of the gradient}
+\item{hessian}{Reserved for compatibility. Maximum likelihood always
+integrates the second derivatives at the fitted coefficients.}
 
-\item{method}{one of \code{'ML'} for maximum likelihood estimation (the
-default) or \code{'twostep'} for the two-step NLS method}
+\item{method}{Use \code{"twostep"} (the default) for two-step estimation
+or \code{"ml"} for maximum likelihood.}
 
 \item{model}{one of \code{'es'} for endogenous switching (the default)
 or \code{'ss'} for sample selection}
+
+\item{adaptive}{Set this to \code{TRUE} to center and scale the rule at each
+observation's conditional mode. The default uses fixed nodes.}
+
+\item{genz.level}{Set an integer level from 1 to 16 to use Genz-Keister
+quadrature. This replaces \code{R}. The default (\code{NULL}) uses Gauss-Hermite.}
 }
 \value{
-an object of class \verb{c("escount,micsr)"}, see \code{micsr::micsr} for further details.
+an object of class \code{c("escount", "micsr")}. See \link{micsr}.
 }
 \description{
-Heckman's like estimator for count data, using either
-maximum likelihood or a two-step estimator
+Fit a count model with endogenous switching or sample selection.
+Use two-step estimation or maximum likelihood.
+}
+\details{
+The two-step estimator uses quadrature to estimate the scale parameter.
+Maximum likelihood uses the same rule for its starting values and the fit.
+
+Both rules integrate over one standard normal variable. Set \code{adaptive = TRUE}
+with either rule. If quadLik cannot determine the mode or curvature, it
+uses fixed nodes for that observation.
+
+Use at least two nodes for fixed quadrature. A single fixed node at zero
+removes the scale parameter from the maximum likelihood calculation.
+Check the estimates at a higher order or level. Some Genz-Keister weights
+are negative. If a likelihood is nonpositive, try Gauss-Hermite.
+Adaptive quadrature integrates the derivatives of the conditional likelihood.
+At low orders these can differ from numerical derivatives of the approximation.
 }
 \examples{
-trips_2s <- escount(trips + car ~ workschl + size + dist + smsa + fulltime + distnod +
+trips_2s <- escount(formula = trips + car ~ workschl + size + dist + smsa + fulltime + distnod +
 realinc + weekend + car | . - car - weekend + adults, data = trips, method = "twostep")
-trips_ml <- update(trips_2s, method = "ml")
+trips_ml <- update(object = trips_2s, method = "ml")
 }
 \references{
 \insertRef{TERZ:98}{micsr}
