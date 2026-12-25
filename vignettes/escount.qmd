@@ -241,7 +241,7 @@ sample selection model for count data. The first one is obtained by
 setting the `model` argument to `'es'` (the default) and the second
 one to `'ss'`. The estimation method is selected using the `method`
 argument, which can be either `'twostep'` for the two-step non-linear
-least squares model (the default) or `'ML'` for maximum
+least squares model (the default) or `'ml'` for maximum
 likelihood. The model is described by an extended formula (using the
 **Formula** package) of the form:
 
@@ -256,13 +256,19 @@ covariates by updating the first one:
 
 `y + d ~ x + y + z + d | . - d - z + w`
 
-`R` is an integer that indicate the number of points used for the
-Gauss-Hermite quadrature method. Relevant only for the **ML** method,
-the `hessian` argument is a boolean: if `TRUE`, the covariance matrix
-of the coefficients is estimated using the numerical hessian, which is
-computed using the `hessian` function of the **numDeriv** package,
-otherwise, the outer product of the gradient is used.  `escount`
-returns an object of class `escount` which inherits from `lm`.
+Both estimators use fixed Gauss-Hermite quadrature with 16 nodes by
+default. Set `R` to change the number of nodes. To use Genz-Keister
+quadrature, specify a level from 1 to 16 with `genz.level`. The level
+replaces `R`. With either rule, set `adaptive = TRUE` to center and
+scale the nodes for each observation. Check the estimates at a higher
+order or level.
+
+`escount()` returns an object of class `escount` that inherits from
+`micsr`. For maximum likelihood, `escount()` integrates the first and
+second derivatives at the fitted coefficients. It retains the
+`hessian` argument for compatibility. By default, `vcov()` uses the
+Hessian. Use `vcov(object = fit, vcov = "opg")` to estimate the
+covariance from the outer products of the individual scores.
 
 <!-- This is a list that contains usual items that can be found in -->
 <!-- `lm` objects and some more specific items: -->
